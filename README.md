@@ -416,6 +416,7 @@ git status --ignored
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — как присоединиться, требования к окружению, стиль, обязательные проверки, пересборка rootfs/payload и релиз.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — схема загрузки, стадии установки, карта репозитория, инварианты и приватность.
 - [`docs/HARDWARE.md`](docs/HARDWARE.md) — платформа iPad4,4 / j85ap, драйверы, матрица поддержки и ограничения.
+- [`docs/DRIVERS.md`](docs/DRIVERS.md) — точные инструкции по драйверам и прошивкам: порядок загрузки, параметры модулей, проверка, типовые ошибки и пересборка (Wi-Fi/HSIC, GPU PowerVR, дисплей/тачскрин, камеры, звук, Bluetooth, сенсоры, USB).
 - [`docs/TESTING.md`](docs/TESTING.md) — оффлайн- и QEMU-проверки, чек-лист на реальном устройстве, отладка зависаний.
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — идеи и приоритеты для развития проекта.
 - [`system/`](system/README.md) — санитизированный справочный снимок конфигов установленной системы (юниты, скрипты, Xorg, Firefox, sysctl).

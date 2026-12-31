@@ -3,6 +3,7 @@
 - [`../CONTRIBUTING.md`](../CONTRIBUTING.md) — как начать разработку, правила PR, сборка и тесты.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) — как устроены установщик, initramfs, загрузка и установленная система.
 - [`HARDWARE.md`](HARDWARE.md) — железо iPad mini 2 (iPad4,4 / j85ap), статус драйверов и ограничения.
+- [`DRIVERS.md`](DRIVERS.md) — точные инструкции по драйверам: Wi-Fi/HSIC, GPU PowerVR, дисплей и тачскрин, камеры, звук, Bluetooth, сенсоры, USB, диагностика и пересборка.
 - [`TESTING.md`](TESTING.md) — оффлайн-проверки, QEMU-тесты, чек-лист на реальном устройстве, отладка.
 - [`ROADMAP.md`](ROADMAP.md) — идеи и приоритеты для развития проекта.
 

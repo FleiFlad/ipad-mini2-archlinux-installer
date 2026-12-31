@@ -4,7 +4,7 @@
 
 ## 1. С чего начать
 
-1. Прочитайте [`README.md`](README.md) (пользовательская инструкция), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/HARDWARE.md`](docs/HARDWARE.md) и [`docs/TESTING.md`](docs/TESTING.md).
+1. Прочитайте [`README.md`](README.md) (пользовательская инструкция), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/HARDWARE.md`](docs/HARDWARE.md), [`docs/DRIVERS.md`](docs/DRIVERS.md) (точные инструкции по драйверам и прошивкам) и [`docs/TESTING.md`](docs/TESTING.md).
 2. Скачайте релизные ассеты в `payload/` (они не хранятся в git) — см. раздел «Установка» в README или:
    ```bash
    mkdir -p payload
