@@ -1,0 +1,22 @@
+# Runtime-downloaded Apple firmware / tool binaries (never commit)
+/firmware/
+/tools/bin/ipsw
+/logs/
+
+# Release assets — publish on GitHub Releases, not in git
+/payload/*.tar.gz
+/payload/*.bin
+/payload/*.tmp.*
+!/payload/SHA256SUMS
+!/payload/README.md
+
+# Local build / packaging output
+/dist/
+*.tmp
+*.log
+
+# Python / editor / OS cruft
+__pycache__/
+*.pyc
+.DS_Store
+*.swp
