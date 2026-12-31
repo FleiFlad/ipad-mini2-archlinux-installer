@@ -1,8 +1,10 @@
-# iPad mini 2 Arch Linux ARM Installer
+# iPad mini 2 (iPad4,4 / j85ap, Apple A7 s5l8960x) — Arch Linux ARM Installer
 
-Автоматический установщик **Arch Linux ARM** на **iPad mini 2 Wi-Fi (iPad4,4 / j85ap, Apple A7 s5l8960x)** с рабочим окружением LXQt/Openbox/Onboard, сенсорным экраном, Wi-Fi, USB-сетью, звуком, камерами, GPU PowerVR, автоповоротом, Bluetooth, zram/swap и Firefox.
+**Arch Linux ARM installer для iPad mini 2 Wi-Fi (iPad4,4 / j85ap, Apple A7 s5l8960x):** автоматическая установка Linux на iPad через DFU + checkm8 + m1n1, с рабочим окружением LXQt/Openbox/Onboard, сенсорным экраном, Wi-Fi (Broadcom BCM43241), USB-сетью, звуком, камерами, GPU PowerVR, автоповоротом, Bluetooth, zram/swap и Firefox. В репозитории — скрипты установки, initramfs, ядро/DTB, готовый установщик, релизные ассеты и документация по драйверам (Wi-Fi/HSIC, GPU, дисплей, тачскрин, камеры, звук).
 
 Установка выполняется с Linux-ПК через DFU + checkm8 + m1n1. После установки iPad загружается только «холодным» способом с ПК (каждый раз нужен DFU + `scripts/boot_arch.sh`); это не untethered-загрузка.
+
+**Ключевые слова:** iPad mini 2, iPad4,4, j85ap, j85, Apple A7, s5l8960x, Arch Linux ARM, Linux on iPad, installer, checkm8, m1n1, DFU, LXQt, Openbox, PowerVR, Arch Linux ARM installer.
 
 > **ВНИМАНИЕ:** `install.sh` полностью стирает eMMC iPad — GPT, rootfs, `/boot` и все данные. Откат без резервной копии невозможен. Сделайте бэкап до запуска установки.
 
