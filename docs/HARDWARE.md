@@ -52,7 +52,7 @@
 - Ядро использует framebuffer `0x83d000000` (1536×2048, stride `0x1800`) и драйвер `powervr`.
 - Xorg работает через `modesetting` на `/dev/dri/card1` с `glamor` и Zink; в логе ядра возможно предупреждение `Running on unsupported hardware; you may encounter bugs!` — это нормально для данной сборки.
 - Поворот экрана выполняется в `.xinitrc` (`xrandr --rotate left`) и сервисом автоповорота; без поворота панель портретная.
-- `picom` удалён/отключён для экономии памяти; `TearFree=false`.
+- `picom` удалён/отключён для экономии памяти; вместо него включён `TearFree=true` (`PageFlip=false`) в `20-modesetting.conf` — Xorg использует shadow-буфер и обновляет кадр по vblank, что убирает разрывы изображения (tearing) при повёрнутой на 90° панели. `TearFree` немного нагружает CPU/RAM, но на 1 ГБ это дешевле отдельного композитора.
 
 ### 3.2. Тачскрин и автоповорот
 

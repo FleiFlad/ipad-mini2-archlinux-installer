@@ -79,6 +79,7 @@ OVERLAY_SRC="$WORK_DIR/clean-overlay"
 for f in \
     etc/NetworkManager/system-connections/usb0.nmconnection \
     etc/NetworkManager/conf.d/unmanaged-usb0.conf \
+    etc/X11/xorg.conf.d/20-modesetting.conf \
     home/user/.mozilla/firefox/profiles.ini \
     home/user/.mozilla/firefox/installs.ini \
     home/user/.mozilla/firefox/c9uodkqb.default-release-1/user.js; do
@@ -87,11 +88,13 @@ done
 note "building overlay.tar.gz ..."
 chmod 600 "$OVERLAY_SRC/etc/NetworkManager/system-connections/usb0.nmconnection"
 chmod 644 "$OVERLAY_SRC/etc/NetworkManager/conf.d/unmanaged-usb0.conf"
+chmod 644 "$OVERLAY_SRC/etc/X11/xorg.conf.d/20-modesetting.conf"
 chmod 700 "$OVERLAY_SRC/home/user/.mozilla/firefox/c9uodkqb.default-release-1"
 rm -f "$TMP/overlay.tar" "$PAYLOAD_DIR/overlay.tar.gz"
 tar -C "$OVERLAY_SRC" --owner=0 --group=0 -cf "$TMP/overlay.tar" \
     ./etc/NetworkManager/system-connections/usb0.nmconnection \
-    ./etc/NetworkManager/conf.d/unmanaged-usb0.conf
+    ./etc/NetworkManager/conf.d/unmanaged-usb0.conf \
+    ./etc/X11/xorg.conf.d/20-modesetting.conf
 tar -C "$OVERLAY_SRC" --owner=1000 --group=1000 -rf "$TMP/overlay.tar" \
     ./home/user/.mozilla
 gzip -9n -c "$TMP/overlay.tar" > "$PAYLOAD_DIR/overlay.tar.gz"

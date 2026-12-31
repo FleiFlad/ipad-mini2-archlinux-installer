@@ -178,7 +178,7 @@ powervr 201000000.gpu: [drm] Running on unsupported hardware; you may encounter 
 
 - Драйвер: `adbe-h4` (`CONFIG_DRM_APPLE_ADBE_H4=y`, `CONFIG_DRM_SIMPLEDRM=y` как fallback).
 - Панель портретная 1536×2048; рабочий стол повёрнут в ландшафт 2048×1536 (`xrandr --rotate left` в `.xinitrc`).
-- Xorg: `system/etc/X11/xorg.conf.d/20-modesetting.conf` (`kmsdev /dev/dri/card1`, `glamor`, `PageFlip=true`, `TearFree=false`); `20-fbdev.conf` — запасной вариант.
+- Xorg: `system/etc/X11/xorg.conf.d/20-modesetting.conf` (`kmsdev /dev/dri/card1`, `glamor`, `TearFree=true`, `PageFlip=false`); `20-fbdev.conf` — запасной вариант. `TearFree` включает shadow-буфер и синхронизацию с vblank, устраняя tearing; `PageFlip` с `TearFree` несовместим. Этот файл дублируется в `overlay.tar.gz`, поэтому установщик кладёт его поверх rootfs без пересборки rootfs.
 
 Проверка:
 
@@ -512,7 +512,7 @@ insmod apple_a7_wlan confirm_native=1 keep_active=1
 - Встроенный DRM-драйвер `drivers/gpu/drm/adbe/adbe_h4.c` (+ `adbe_drv.c`, `adbe_scaler.h`) обслуживает display-pipe `206200000.display-pipe`; в `dmesg`: `[drm] Initialized adbe-h4 1.0.0 ...` и `fb0: adbe-h4drmfb frame buffer device`.
 - Даёт `/dev/dri/card1` и connector `card1-eDP-1` (в sysfs). `simpledrm` остаётся fallback, если adbe-h4 не поднялся (например, после kexec — тогда возможен красный экран simpledrm).
 - Панель портретная 1536×2048 (32 bpp, stride `0x1800`); поворот в ландшафт делает userspace (`xrandr --rotate left` в `.xinitrc` и `ipad-autorotate.sh`).
-- Xorg `modesetting` на `card1` с `glamor`, `PageFlip=true`, `TearFree=false`; `20-fbdev.conf` — запасной fbdev-конфиг.
+- Xorg `modesetting` на `card1` с `glamor`, `TearFree=true`, `PageFlip=false`; `20-fbdev.conf` — запасной fbdev-конфиг. `TearFree` устраняет разрывы изображения (tearing): Xorg рисует в shadow-буфер и отдаёт кадр по vblank; `PageFlip` при этом не используется.
 - Драйвер не хранит прошивку в `/lib/firmware`; инициализация панели/калибровки — через DTB и bootloader.
 
 ### 14.5. Тачскрин: `apple-z2`

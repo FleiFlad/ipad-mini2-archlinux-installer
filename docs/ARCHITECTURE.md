@@ -163,7 +163,7 @@
 
 ### 6.3. Графический стек и рабочий стол
 
-- Xorg `modesetting` на `/dev/dri/card1`, `glamor`, `PageFlip=true`, `TearFree=false` (`20-modesetting.conf`).
+- Xorg `modesetting` на `/dev/dri/card1`, `glamor`, `TearFree=true`, `PageFlip=false` (`20-modesetting.conf`; overlay кладёт этот конфиг поверх rootfs). `TearFree` устраняет разрывы изображения при повороте панели; `PageFlip` с ним несовместим и явно отключён.
 - Экран повёрнут в ландшафт: `xrandr --rotate left` в `.xinitrc`; тачскрин калибруется `CalibrationMatrix` (`40-touchscreen.conf`).
 - LXQt + Openbox (`~/.xinitrc` → `dbus-run-session` → `nm-applet`, `onboard-start.sh`, `startlxqt`).
 - Масштаб интерфейса 1.5: `QT_SCALE_FACTOR=1.5`, `GDK_DPI_SCALE=1.5`, `XCURSOR_SIZE=48`; для Onboard масштаб сбрасывается, чтобы клавиатура 2048×420 не вылезала за экран.
