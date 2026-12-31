@@ -3,6 +3,8 @@
 Этот документ описывает, **какие драйверы и прошивки отвечают за железо**, в каком порядке они должны загружаться, как проверить каждый узел и что делать, если он не работает. Почти все проблемы на устройстве связаны не с установщиком, а с порядком инициализации драйверов, параметрами модулей, прошивками в `/lib/firmware` или DTB.
 
 > Все команды ниже выполняются **на iPad по SSH** (`root@172.16.42.1`, пароль по умолчанию `1234`) или через консоль. Для изменения модулей/DTB нужны исходники ядра (в репозитории их нет, см. раздел 12).
+>
+> **Как устроена работа каждого драйвера внутри** (инициализация, регистры/параметры, цепочка данных, power management, debugfs) — см. раздел [14. Полная роспись работы драйверов](#14-полная-роспись-работы-драйверов).
 
 ## 1. Общая картина
 
@@ -421,3 +423,161 @@ arch/arm64/boot/dts/apple/s5l8960x-*.dtsi         # DTB (j85ap/mini2)
 3. `dmesg` целиком (или последние 200 строк) и `journalctl -b -u apple-a7-wifi -u ipad-autorotate --no-pager` при необходимости.
 4. Что уже пробовали (перезагрузка cold/DFU, `modprobe`, пересборка).
 5. Если проблема воспроизводится после чистой установки — укажите, какой payload/релиз использовался и проверяли ли `sha256sum -c payload/SHA256SUMS`.
+
+---
+
+## 14. Полная роспись работы драйверов
+
+Ниже — не только команды, но и **что именно делает драйвер**: откуда он берёт параметры, какую последовательность операций выполняет, как отдаёт устройство в userspace и что ломается при отклонении от этой последовательности. Описание основано на исходниках ядра, из которых собран `kernel/Image.gz`, и на реальном выводе устройства (`7.4.0+`, iPad4,4 / j85ap).
+
+### 14.1. Карта: драйвер → устройство → прошивка → userspace
+
+| Подсистема | Драйвер (модуль/встроен) | Устройство / узел | Прошивка | Userspace |
+|---|---|---|---|---|
+| Wi-Fi транспорт | `apple_a7_wlan` (`=m`) | HSIC PHY + EHCI1 port 1 + PMU GPIO | — | `a7-wifi-up.sh`, `apple-a7-wifi.service` |
+| Wi-Fi | `brcmfmac` (`=m`) + `brcmfmac_wcc`, `brcmutil`, `cfg80211` | USB `0a5c:bd1c` → `wlan0` | `/lib/firmware/brcm/brcmfmac43241-j85-usb.bin` | NetworkManager, `nm-applet` |
+| GPU | `powervr` (`=m`) + `drm_gpuvm`/`gpu_sched`/`drm_exec` | `201000000.gpu` → `card0`, `renderD128` | `apple/gfx-s5l8960x.bin`, `apple/gfx-s5l8960x-border.bin` | Mesa (Vulkan/Zink/GLES/GL), Xorg glamor |
+| Дисплей | `adbe-h4` (`=y`) + `simpledrm` (`=y`) | `206200000.display-pipe` → `card1`, `card1-eDP-1`, `fb0` | — (панель/калибровка в DTB) | Xorg `modesetting` (`kmsdev card1`), `xrandr` |
+| Тачскрин | `apple-z2` (`=y`), SPI `spi0.0` | input `iPad4,4 Touchscreen` | `apple/j85-fwstart.z2fw` + персоналия из ADT/m1n1 | libinput, Xorg `40-touchscreen.conf`, `ipad-autorotate.sh` |
+| Камеры | `t8010_isp` (`=m`) + `videobuf2-*`, `videodev`, `mc` | `205b00000.isp` → `/dev/video0`, `/dev/video1` | `apple/isp-s5l8960x.bin`, `apple/isp-s8000-set-*.bin` | `ipad-camera.sh` + `mpv` (V4L2) |
+| Звук | `snd_soc_cs42l81`, `snd_soc_cs35l19`, `snd_soc_apple_s8000_mca`, `snd_soc_simple_card`, `snd_soc_audio_graph_card2` (`=m`) | ASoC card `iPad mini Headset`, `spi1.0-jack` | — (регистры кодека задаются драйвером; DTB) | ALSA, PipeWire/WirePlumber, `wpctl`, `volume-key.sh` |
+| Bluetooth | `hci_uart` + `btbcm` + `bluetooth` (`=m`) | `hci0` (BCM4324B5) | `/lib/firmware/brcm/BCM.apple,j85.hcd`, `BCM.apple,j85-MUR.hcd` | BlueZ (`bluetoothctl`) |
+| Сенсоры/M7 | `apple-oscar` (`=y`, IIO) | `serial1-0` (M7), IIO accel/gyro/mag | `apple/s5l8960x-oscar.bin`, `apple/s5l8960x-smartio.bin` | `iio-sensor-proxy` → D-Bus `net.hadess.SensorProxy` → `monitor-sensor` → автоповорот |
+| Батарея/зарядка | `bq27xxx` (HDQ), `tristar` charger, `apple-pmic` | `/sys/class/power_supply/battery`, `lightning` | — | `battery-status.sh`, панель LXQt |
+| Подсветка/RTC/GPIO | `backlight_apple_dwi`, `backlight_apple_pmic`, `rtc-apple-pmic`, `gpio-apple-d2365` (`=y`) | `/sys/class/backlight`, `rtc0`, gpiolib | — | sysfs, systemd |
+| USB gadget | DWC2 UDC (`20c100000.usbdev`) + configfs gadget | `usb0` (NCM/RNDIS), UDC | — | initramfs создаёт gadget; `ipad-usb0-net.sh` настраивает IP; хост получает `172.16.42.2` |
+
+Общая логика: **DTB описывает проводку и ресурсы** (адреса, IRQ, GPIO, power domains, прошивки), **драйвер ядра** выполняет инициализацию и отдаёт стандартный интерфейс (netdev, DRM, input, V4L2, ALSA, IIO, tty), **userspace** (systemd-юниты, скрипты, Xorg, NetworkManager, PipeWire) настраивает и использует его. Поэтому ошибка в DTB или порядке юнитов не лечится переустановкой пакетов.
+
+### 14.2. Wi-Fi: `apple_a7_wlan` + `brcmfmac` (полная цепочка)
+
+**Что делает `apple_a7_wlan`.** Это не Wi-Fi драйвер, а «владелец транспорта» HSIC/EHCI для радиомодуля BCM43241. Его исходник — `drivers/usb/host/apple-a7-wlan.c` (+ `apple-a7-wlan-hcd.h`). Он вызывается как `module_init(observer_init)` и работает так:
+
+1. **Читает описание платы из DTB** (узел `apple,s5l8960x-hsic-wlan`): адреса HSIC PHY и EHCI, IRQ EHCI, номер корневого порта (у iPad mini 2 — EHCI1 port 1; у iPad Air — EHCI0 port 3), PMGR power domains (HSIC PHY и USB2HOST), GPIO `HOST_READY`/`DEVICE_READY`, PMIC с линией сброса радио (`pmic@3c`, PMU GPIO3), PID (`usb_pid=0xbd1c`) и `rom-chip=0x4324`.
+2. **Захватывает PMIC и GPIO**: находит `apple,i2c-pmic`, читает состояние PMU GPIO (эталон J72: `0x09`), берёт `HOST_READY` как exclusive gpiod-потребитель, сохраняя направление/mux.
+3. **Поднимает PHY и питание**: через regmap/PMGR читает состояния доменов, проверяет, что они ready; для HSIC PHY трогает `control`/`config` (эталон `0x04`/`0x153`), записывает PMU GPIO `0x09 → 0x0b` (снятие сброса радио) и проверяет, что значение совпало с эталоном (иначе зависимая запись отклоняется — логика `gate()`).
+4. **Инициализирует EHCI**: проверяет `CAPLENGTH/HCSPARAMS/HCCPARAMS` (`0x01000010`, `0x1313`, `0x2a026`), сбрасывает/запускает контроллер, настраивает порт, снимает `HOST_READY` и ждёт окно готовности (`DEVICE_READY`, 50 сэмплов по ~2 мс), проверяет, что `HOST_READY` и EHCI-регистры соответствуют эталону.
+5. **Строгий ROM-gate**: перечисляет устройство на корневом порту (USB VID `0a5c`, PID `0xbd1c`), читает ROM-идентификаторы (`chip 0x4324`, rev 6, RAM `0x90000`, remap `0x60000000`) и сверяет с DTB/эталоном.
+6. **Публикует сессию**: только при `confirm_native=1`, `keep_active=1`, успешном ROM-gate и `result==0` оставляет EHCI-контроллер активным (`HCD retained ACTIVE`) и выставляет `session_active=Y`. После этого `brcmfmac` может забрать устройство. Если что-то не сошлось — выполняет `cleanup_session()`: возвращает `HOST_READY` в 0, останавливает EHCI, возвращает PMU GPIO `0x0b → 0x09` и PHY в исходное состояние, пишет причину в `status`.
+
+Параметры модуля (`/sys/module/apple_a7_wlan/parameters/`):
+
+- `confirm_native` (0400, bool) — требовать нативный ROM-идентификатор (без него модуль не публикует сессию); в образе передаётся `confirm_native=1`.
+- `keep_active` (0400, bool) — не останавливать HCD после проверки, оставить контроллер для `brcmfmac`; в образе `keep_active=1`.
+- `session_active` (0440, bool, read-only) — `Y`, когда сессия опубликована и HCD активен.
+- `status` (0440, read-only) — подробный снимок всех этапов: `board=`, `result=`, `observed/restored`, `phy_*`, `pmu_*`, `host_*`, `ehci_*`, `rom_*`, `enumerate_result`, `radio_vid/pid`, `suspend_result`, `detach_result`.
+- `stop` (0200, write-only) — root может записать `1`, чтобы корректно завершить сессию (снять `session_active`, выполнить cleanup); используется для перезапуска Wi-Fi без перезагрузки.
+
+**Что делает `brcmfmac`.** После `session_active=Y` в системе есть USB-устройство `0a5c:bd1c` (boot ROM). Модуль `brcmfmac` (с `options brcmfmac hsic_bind=1`) матчится на него, скачивает прошивку `brcm/brcmfmac43241-j85-usb.bin` (через `request_firmware`), выполняет `brcmf_usb_probe_phase2` (перезапуск HSIC-шины), загружает CLM/TXCAP (если файлов нет — пишет `no clm_blob`/`no txcap_blob`, но продолжает), инициализирует firmware `BCM4324/1`, регистрирует `wlan0` в `cfg80211`. Дальше `wlan0` — обычный netdev, которым управляет NetworkManager.
+
+**Почему порядок критичен.** Если `apple_a7_wlan` не загружен или `session_active != Y`, `brcmfmac` не увидит USB-устройство (или увидит, но не сможет его привязать). Если USB-устройства заснут из-за autosuspend, `radio did not enumerate`/`brcm_usb_probe` не сработают — поэтому `ipad-usb-keepalive.service` выполняется **до** `apple-a7-wifi.service`. Если `apple_a7_wlan` выгрузить/перезагрузить без `stop`/cleanup, EHCI и PMU GPIO остаются в промежуточном состоянии — отсюда рекомендация: сначала `rmmod brcmfmac ...`, затем `rmmod apple_a7_wlan`, потом заново `a7-wifi-up.sh`.
+
+**Диаграмма состояний:**
+
+```text
+insmod apple_a7_wlan confirm_native=1 keep_active=1
+  ├─ DTB → board/ports/GPIO/PMU/PHY/EHCI
+  ├─ PMU GPIO 0x09 → 0x0b (release radio reset)
+  ├─ PHY control/config → EHCI init → HOST_READY/DEVICE_READY window
+  ├─ EHCI root port enumerate → ROM gate (0a5c:bd1c, 0x4324)
+  └─ keep_active && confirm_native && ROM ok
+        ├─ YES: session_active=Y, HCD retained
+        │        └─ brcmfmac probe → firmware brcmfmac43241-j85-usb.bin
+        │              → HSIC reset → wlan0 → NetworkManager
+        └─ NO : cleanup → HOST_READY=0, EHCI stop, PMU 0x0b→0x09, PHY restore
+                 (причина в status, result != 0)
+```
+
+### 14.3. GPU: `powervr` (PowerVR Rogue A7 / G6430, AGXG3)
+
+**Драйвер.** `powervr` собран из `drivers/gpu/drm/imagination/` (PowerVR DRM) с Apple-обвязкой `pvr_apple.c`, `pvr_apple_s8003.c` (A7/A8), `pvr_apple_layout.c`. A7 определяется как вариант `s8003_variant_a7` / `t7000_soc_a7`, BVNC `1.70.4.3` (4 кластера). Модуль загружается через `/etc/modules-load.d/powervr.conf`; параметры — `/etc/modprobe.d/powervr.conf`.
+
+**Что описано в DTB** (`gpu@201000000`): `reg` = `rgx` (0x201000000), `fender` (0x201e00000), `pmgr` (0x20e000000), `bridges` (0x201f00000); `power-domains = <&ps_gfx>`; 5 IRQ; `operating-points-v2 = <&gpu_opp>`; `firmware-name = "apple/gfx-s5l8960x.bin"`.
+
+**Что делает драйвер при probe/работе:**
+
+1. Читает DT, включает domain `ps_gfx` (через PMGR/DWI), загружает основной firmware `gfx-s5l8960x.bin` и border-firmware `gfx-s5l8960x-border.bin` (`request_firmware`).
+2. По OPP-таблице (`s5l8960x_mhz = {0, 330, 390, 450, 165, 195, 225}`, `s5l8960x_mv = {600, 871, 937, 1000, 871, 937, 1000}`) и полю `apple_perf_state` выбирает состояние производительности Fender. Для A7 по умолчанию используется фиксированное состояние (`fixed_perf_state`), если не включён `apple_devfreq=1`. В образе выбрано `apple_perf_state=3` (на J85 state 1 давал проблемы DVFS/hang; state 3 стабилен). `apple_perf_state=0` означает «использовать дефолт чипа».
+3. Загружает Apple GFX firmware на IOP-сопроцессор GPU (у A7 свой MMU; драйвер создаёт scratch-страницу по GPU VA `0xff_ffff_f000`), поднимает Fender/PLL, читает `CORE_REVISION`/`CORE_ID`, регистрирует DRM-устройство `card0` и render-узел `renderD128`.
+4. **Runtime PM:** каждый job держит reference на устройство; после простоя (по умолчанию ~1 с) firmware останавливается и домен `ps_gfx` выключается; при новом job firmware загружается заново. Поэтому в `dmesg` возможны повторяющиеся сообщения о `doorbell rung with PLL5 relocking` — это штатное поведение Fender.
+5. **Отправка работы:** jobs (geometry/fragment) кладутся в work rings firmware, завершение определяется по stamps/events firmware (опрос `apple_poll_us=100` мкс и быстрые проверки после события). `a7_util_target=40` задаёт цель утилизации для губернатора firmware (читается при старте firmware; Apple использует 95, здесь 40 — компромисс по нагреву/энергии).
+6. **DRM/userspace:** `card0`/`renderD128` — GPU; Mesa (Vulkan PowerVR + Zink) и Xorg glamor используют render-узел. Дисплейный `card1` (adbe-h4) — отдельный DRM-устройство; Xorg намеренно настроен на `card1`.
+
+**Параметры модуля** (`/sys/module/powervr/parameters/`): `exp_hw_support=1` (разрешает A7, иначе драйвер считает GPU неподдерживаемым), `apple_perf_state=3`, `a7_util_target=40`, `apple_devfreq=0`, `apple_fw_deps=1` (для A9), `apple_poll_us=100`. Сообщение `Running on unsupported hardware; you may encounter bugs!` — следствие `exp_hw_support=1`, не ошибка.
+
+**Почему warning про неподдерживаемое железо и почему `card1`:** A7 в mainline PowerVR DRM числится неподдерживаемым, но Apple-обвязка `pvr_apple_s8003.c` содержит отдельный вариант для `s5l8960x`; `exp_hw_support=1` снимает проверку. Дисплей же обслуживает отдельный драйвер `adbe-h4`, поэтому у него свой minor (`card1`), а не `card0`.
+
+### 14.4. Дисплей: `adbe-h4`
+
+- Встроенный DRM-драйвер `drivers/gpu/drm/adbe/adbe_h4.c` (+ `adbe_drv.c`, `adbe_scaler.h`) обслуживает display-pipe `206200000.display-pipe`; в `dmesg`: `[drm] Initialized adbe-h4 1.0.0 ...` и `fb0: adbe-h4drmfb frame buffer device`.
+- Даёт `/dev/dri/card1` и connector `card1-eDP-1` (в sysfs). `simpledrm` остаётся fallback, если adbe-h4 не поднялся (например, после kexec — тогда возможен красный экран simpledrm).
+- Панель портретная 1536×2048 (32 bpp, stride `0x1800`); поворот в ландшафт делает userspace (`xrandr --rotate left` в `.xinitrc` и `ipad-autorotate.sh`).
+- Xorg `modesetting` на `card1` с `glamor`, `PageFlip=true`, `TearFree=false`; `20-fbdev.conf` — запасной fbdev-конфиг.
+- Драйвер не хранит прошивку в `/lib/firmware`; инициализация панели/калибровки — через DTB и bootloader.
+
+### 14.5. Тачскрин: `apple-z2`
+
+- Встроенный SPI-драйвер `drivers/input/touchscreen/apple_z2.c` (+ `apple-z2-s5l.c`, заголовки `apple_z2_j72.h`, `apple_z2_d21.h`, `apple_z2_n61.h`). В DTB — узел `spi0.0` с `apple,z2`-совместимым контроллером, прерыванием и калибровкой.
+- **Выбор прошивки:** драйвер смотрит `apple,firmware-prefix` и `apple,hid-merge-personality` (персоналию контроллера, которую m1n1 передаёт из ADT). Имя файла — `<prefix>-<personality>.bin` (нижний регистр, запятая → дефис); если персоналия не передана, берётся `firmware-name` (в образе `apple/j85-fwstart.z2fw`). Чужая персоналия не подставляется: при отсутствии нужного файла тач остаётся выключенным, а в лог пишется имя.
+- **Протокол:** SPI-команды чтения прерывания `0xEB` / ответ `0xE1`, кадры `0x90`; до 10 пальцев (multi-touch), сила `0..2047`. Драйвер поднимает питание/часы, загружает firmware, включает IRQ, создаёт input-устройство `iPad4,4 Touchscreen` (ABS_MT_*).
+- **Калибровка:** коэффициенты из DTB применяются драйвером; поверх Xorg/libinput может применяться `CalibrationMatrix` (см. `40-touchscreen.conf`) для соответствия повёрнутому экрану. Если SPI-устройство не успело привязаться при холодном старте, `ipad-z2-rebind.service` пишет `spi0.0` в `/sys/bus/spi/drivers/apple-z2/bind`.
+- **Автоповорот** — не часть драйвера: `apple-oscar` + `iio-sensor-proxy` дают ориентацию, `ipad-autorotate.sh` (root) меняет `xrandr` и `libinput Calibration Matrix` только у тачскрина.
+
+### 14.6. Камеры: `t8010_isp` (H9 ISP, режим A7 / S5L8960X v3)
+
+- Исходник `drivers/media/platform/apple/isp/t8010_isp.c` — bring-up драйвер семейства Apple ISP. Для A7 (S5L8960X, версия 3) используется та же схема, что у A8: **ISP — отдельный ARM64-процессор**, который исполняет прошивку Apple из DRAM.
+- **Прошивки:** `apple/isp-s5l8960x.bin` (основная) и `apple/isp-s8000-set-*.bin` (наборы параметров/калибровок для сенсоров). Драйвер грузит их через `request_firmware` при старте потока.
+- **Окно памяти:** драйвер создаёт окно через DART ISP (256 МБ адресуемого пространства, firmware в начале, по умолчанию окно 192 МБ); внутри окна размещаются IPC-память, heap прошивки, shared-аллокации и буферы кадров. Адреса, которые видит ISP, относительны базы firmware.
+- **Загрузка прошивки:** handshake через 8 scratch-регистров, затем обмен по кольцам слотов по 64 байта (`TERMINAL`, `IO`, `DEBUG`, `BUF_H2T`, `BUF_T2H`, `SHAREDMALLOC`, `IO_T2H`) через doorbell-регистр и одно прерывание. У A7 две пары PMU-гейтов; своих camera rails/flash в ADT нет.
+- **Питание:** PMU-гейты, PMGR-домены ISP, refclk сенсоров; firmware сама управляет сенсорами по своим I2C-шинам и shutdown-линиям. Прошивка стартует при первом выделении буферов (первом `REQBUFS`/очереди) и выключается, когда исчезает последний буфер. Одновременно может работать только одна камера.
+- **V4L2:** два capture-устройства: `/dev/video0` — задняя (канал 0), `/dev/video1` — передняя (канал 1); формат NV12, размер масштабируется ISP от сенсорного режима с тем же aspect ratio. `ipad-camera.sh` открывает `av://v4l2:/dev/video0|1` через `mpv` (nv12, 1280×720@30). В образе нет вспышки/фонаря (A7 без flash).
+- **Debugfs:** `s5l8960x-isp/` с файлами `power`, `boot`, `cmd` (сырые команды в IO-кольцо), `queue`, `frame`, `setfile`, `regs`, `pins` — для отладки bring-up (обычно нужен root и смонтированный debugfs).
+- **Почему камеры «капризные»:** это не UVC-камера, а полноценный сопроцессор с firmware; если не загружен `t8010_isp`, нет `isp-*.bin` или занят буфер, V4L2-узел не появится/вернёт ошибку. Перезагрузка модуля (`rmmod t8010_isp && modprobe t8010_isp`) допустима, только когда никто не держит `/dev/video*`.
+
+### 14.7. Звук: ASoC-граф CS42L81 + CS35L19 + S8000 MCA
+
+- **Компоненты:** `snd_soc_apple_s8000_mca` (цифровой аудио-контроллер/шина MCA), `snd_soc_cs42l81` (кодек, SPI), `snd_soc_cs35l19` (усилители динамиков, I2C), `snd_soc_simple_card` / `snd_soc_audio_graph_card2` (ASoC-графы, связывающие DAI'ы по DTB), `snd_pcm_dmaengine` (DMA).
+- **CS42L81:** Apple-специфичный кодек Cirrus Logic без публичного даташита; драйвер `sound/soc/codecs/cs42l81.c` реконструирован из iOS-драйвера. Управление по SPI: запись `6C page reg 00 val`, чтение `6D page reg 00 xx` (5 байт). Драйвер настраивает питание, клоки (кодек — провайдер BCLK/LRCK от MCLK, `CLK_CTL=0x80`), маршруты DAC/ADC, усилители для `Headphones -> HPOUT`; экспортирует DAPM-маршруты и controls (громкость и т.д.).
+- **CS35L19:** усилители динамиков, управление по I2C; участвуют в маршруте speakers.
+- **Jack-детект:** IRQ от CS42L81 на GPIO13; в DTB узел `spi1.0-jack` регистрирует input-устройство; драйвер кодека отдаёт событие jack insert/remove в ASoC/ALSA. **Без DTB-патча с IRQ GPIO13 jack-детект не работает.**
+- **ASoC-карта** называется `iPad mini Headset` (видна в `aplay -l` / `/proc/asound/cards`). Userspace: PipeWire/WirePlumber управляет sink/source; по умолчанию sink — `platform-sound-speakers`. Автоматического переключения на наушники нет: при необходимости выбрать sink вручную (`wpctl status`, `wpctl set-default`).
+- **Почему нельзя чинить звук только `modprobe`:** маршруты и jack зависят от DTB и от наличия всех модулей; изменение DTB требует холодной загрузки через DFU.
+
+### 14.8. Bluetooth: `hci_uart` + `btbcm`
+
+- Ядро использует `hci_uart` (протокол H4) и `btbcm` (Broadcom-прошивка/инициализация); UART-порт/пин-контроль описаны в DTB.
+- При probe `hci0` (`dmesg`: `BCM4324B5`, затем `BCM.apple,j85.hcd Patch`) драйвер загружает `/lib/firmware/brcm/BCM.apple,j85.hcd`, применяет patch и создаёт HCI-устройство; адрес по умолчанию `43:24:b3:00:1f:ac` (генерируется, если в железной части не задан).
+- Userspace: BlueZ (`bluetoothd`, `bluetoothctl`), профили (A2DP/HID) — через BlueZ/PipeWire; в образе нет сопряжённых устройств.
+- Диагностика: `hciconfig`/`bluetoothctl list`, `rfkill list bluetooth`, `dmesg | grep -i hci0`; если hcd-файла нет — `Direct firmware load ... failed`, hci0 не поднимется.
+
+### 14.9. Сенсоры и M7: `apple-oscar`
+
+- Драйвер `drivers/iio/imu/apple-oscar.c` управляет сопроцессором M7 (портал `serial1-0` / UART2, `apple,s5l8960x-oscar`), который сам опрашивает акселерометр/гироскоп/магнитометр.
+- Загружает прошивку `apple/s5l8960x-oscar.bin` (и `smartio`), патчит её, чтобы акселерометр слал данные только при движении (экономия энергии — в `dmesg`: `patched to send the accelerometer only when it moves`), и публикует IIO-устройства (accel/gyro/magn).
+- `iio-sensor-proxy` читает IIO и выставляет D-Bus `net.hadess.SensorProxy` (`AccelerometerOrientation`, `LightLevel`, `CompassHeading` и т.д.). `monitor-sensor` (от root, так как нужен claim сенсора) слушает изменения; `ipad-autorotate.sh` преобразует ориентацию в `xrandr --rotate` + калибровочную матрицу тачскрина.
+- ALS ct819 — отдельный IIO-драйвер (подсветка/датчик света); влияет на `iio-sensor-proxy` LightLevel.
+- Если `apple-oscar` не загрузился/нет firmware — `iio-sensor-proxy` не даст ориентацию, автоповорот «застынет»; ручной `--set` продолжит работать.
+
+### 14.10. Батарея, зарядка, подсветка, RTC, GPIO
+
+- **bq27xxx (HDQ, 1-Wire):** драйвер газового счётчика батареи `BATTERY_BQ27XXX_HDQ` через UART/HDQ; создаёт `/sys/class/power_supply/battery` с `capacity`, `status` (`Charging`/`Discharging`/`Full`), `voltage_now`, `current_now`, `temp` и др. `battery-status.sh` читает только `capacity`/`status`.
+- **Tristar charger** (`APPLE_TRISTAR_CHARGER`): определяет USB-роль/зарядку, связан с `usbdev` через endpoint'ы в DTB; создаёт `power_supply` `lightning` и участвует в USB role switch.
+- **Backlight:** `backlight_apple_dwi`/`backlight_apple_pmic` управляют яркостью панели (`/sys/class/backlight/*/brightness`).
+- **RTC:** `rtc-apple-pmic` (`rtc0`), системное время синхронизируется systemd-timesyncd/NTP при наличии сети.
+- **GPIO:** `gpio-apple-d2365` (gpiolib), pinctrl `20e300000`; кнопки громкости/Home приходят как evdev-клавиши и маппятся Openbox (`rc.xml`) в `volume-key.sh`/`camera-stop.sh`.
+- «Странные» значения `temp`/`current` на 1 ГБ устройстве — вопрос калибровки/драйвера, а не установщика; для жалоб прикладывайте `ls /sys/class/power_supply/` и `cat /sys/class/power_supply/battery/*`.
+
+### 14.11. USB gadget / USB-сеть (`usb0`)
+
+- В SoC есть USB device controller `20c100000.usbdev` (DWC2 UDC). На холодной загрузке initramfs (`init_functions.sh`, `setup_usb_network`) монтирует configfs, создаёт gadget (NCM/RNDIS), функцию `usb0`, привязывает UDC и запускает `unudhcpd` (устройству `172.16.42.1/24`). После `switch_root` эта configfs-конфигурация остаётся живой в установленной системе.
+- В системе `ipad-usb0-net.service` выполняет `/usr/local/sbin/ipad-usb0-net.sh`: `ip link set usb0 up`, `ip addr replace 172.16.42.1/24 dev usb0`, удаляет default-маршрут через `172.16.42.2` (чтобы USB-сеть не перехватывала интернет). NetworkManager не трогает `usb0` (`unmanaged-usb0.conf`), чтобы не конфликтовать.
+- `ipad-usb-keepalive.service` выключает autosuspend для USB-устройств и `20c100000.usbdev`, иначе возможны обрывы Wi-Fi HSIC и USB-сети.
+- На хосте: NCM `05ac:4142` или RNDIS `0525:a4a2`; хост получает `172.16.42.2/24` (вручную или через DHCP/NetworkManager). Если gadget не создан (например, после kexec/warm reboot), `usb0` отсутствует — нужна холодная загрузка через DFU + `boot_arch.sh`.
+- Внутри `boot_arch.sh` хост дополнительно делает best-effort NAT `172.16.42.0/24` в интерфейс с default-маршрутом, чтобы iPad имел выход в сеть через ПК.
+
+### 14.12. Что это значит для отладки
+
+1. **Сначала DTB и порядок загрузки, потом драйвер, потом userspace.** Проверяйте `dmesg` на предмет probe-ошибок (`-ENODEV`, `failed to get`, `Direct firmware load failed`, `failed to request firmware`).
+2. **Каждый драйвер имеет свой sysfs/debugfs-интерфейс**: `apple_a7_wlan/parameters/status`, `powervr/parameters/*`, `/sys/kernel/debug/s5l8960x-isp/`, `/sys/class/power_supply/battery`, `/sys/bus/iio/devices`, `/dev/dri`, `/dev/video*`, `/proc/asound`.
+3. **Не заменяйте модуль наугад**: `apple_a7_wlan` управляет EHCI/PMU GPIO, `powervr` — power domain `ps_gfx`; неаккуратная выгрузка оставляет железо в промежуточном состоянии до перезагрузки.
+4. **После изменения DTB/встроенных драйверов** нужна холодная загрузка (DFU + `boot_arch.sh`); kexec не переинициализирует дисплей и DTB.
