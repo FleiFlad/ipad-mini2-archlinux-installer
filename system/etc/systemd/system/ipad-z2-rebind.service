@@ -1,0 +1,12 @@
+[Unit]
+Description=Rebind Apple Z2 touchscreen SPI device if unbound
+After=systemd-modules-load.service
+Before=graphical.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ipad-z2-rebind.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

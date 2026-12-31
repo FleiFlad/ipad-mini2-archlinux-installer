@@ -1,0 +1,13 @@
+[Unit]
+Description=Bring up Apple A7 BCM43241 Wi-Fi over HSIC
+After=systemd-modules-load.service
+Before=NetworkManager.service
+Wants=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/a7-wifi-up.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

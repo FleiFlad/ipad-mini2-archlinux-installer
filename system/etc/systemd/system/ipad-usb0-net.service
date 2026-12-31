@@ -1,0 +1,13 @@
+[Unit]
+Description=Configure iPad USB gadget network usb0
+After=sys-subsystem-net-devices-usb0.device
+BindsTo=sys-subsystem-net-devices-usb0.device
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ipad-usb0-net.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

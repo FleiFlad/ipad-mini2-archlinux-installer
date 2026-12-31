@@ -1,0 +1,14 @@
+[Unit]
+Description=iPad Auto-Rotate (display + touchscreen)
+After=local-fs.target
+
+[Service]
+Type=simple
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=/home/user/.Xauthority
+ExecStart=/home/user/.local/bin/ipad-autorotate.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

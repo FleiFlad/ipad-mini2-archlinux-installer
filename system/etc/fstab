@@ -1,0 +1,3 @@
+LABEL=pmos_root / ext4 defaults,noatime,commit=30 0 1
+/dev/asp0n1p1 /boot ext4 defaults,noatime,nofail 0 0
+/swapfile none swap defaults,pri=10 0 0

@@ -1,0 +1,1 @@
+EARLYOOM_ARGS="-m 3 -s 3 --avoid '(^|/)(systemd|sshd|Xorg|NetworkManager|systemd-logind|systemd-udevd)$' --prefer '(^|/)(Web Content|WebExtensions|firefox)$'"

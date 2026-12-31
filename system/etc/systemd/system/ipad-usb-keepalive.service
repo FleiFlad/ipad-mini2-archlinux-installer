@@ -1,0 +1,12 @@
+[Unit]
+Description=Disable USB autosuspend on iPad mini 2
+After=sys-subsystem-net-devices-usb0.device
+Before=apple-a7-wifi.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ipad-usb-keepalive.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

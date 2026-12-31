@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Camera
+Name[ru]=Камера
+Comment=View the rear or front camera (launch again to switch)
+Comment[ru]=Задняя/передняя камера (повторный запуск переключает)
+Exec=/home/user/.local/bin/ipad-camera.sh
+Icon=/home/user/.local/share/icons/ipad-camera.svg
+Terminal=false
+Categories=Graphics;Photography;AudioVideo;
+StartupNotify=false
